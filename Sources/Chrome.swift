@@ -7,6 +7,7 @@ struct ChromeProfile: Equatable {
 
 enum ChromeError: LocalizedError {
     case notInstalled
+    case profileAccessDenied
     case profileListUnavailable
     case noProfiles
     case profileRemoved
@@ -15,6 +16,7 @@ enum ChromeError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notInstalled: "Google Chrome が見つかりません。"
+        case .profileAccessDenied: "macOS が Chrome のプロファイル情報へのアクセスを拒否しました。"
         case .profileListUnavailable: "Chrome のプロファイル一覧を読み込めませんでした。"
         case .noProfiles: "使用できる Chrome プロファイルがありません。"
         case .profileRemoved: "選んだ Chrome プロファイルは利用できなくなりました。"
@@ -25,6 +27,8 @@ enum ChromeError: LocalizedError {
     var recoverySuggestion: String? {
         switch self {
         case .notInstalled: "Google Chrome Stable をインストールしてください。"
+        case .profileAccessDenied:
+            "「システム設定」→「プライバシーとセキュリティ」→「ファイルとフォルダ」で、Mac Profile Switch の Google Chrome へのアクセスを確認してください。"
         case .profileListUnavailable, .noProfiles:
             "Chrome でプロファイルを作成または確認してから、リンクを開き直してください。"
         case .profileRemoved, .launchFailed: "リンクを開き直してください。"
@@ -42,8 +46,17 @@ struct Chrome {
 
     func profiles() throws -> [ChromeProfile] {
         let localState = dataDirectory.appendingPathComponent("Local State")
-        guard let data = try? Data(contentsOf: localState),
-              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+        let data: Data
+        do {
+            data = try Data(contentsOf: localState)
+        } catch let error as NSError {
+            if error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoPermissionError {
+                throw ChromeError.profileAccessDenied
+            }
+            throw ChromeError.profileListUnavailable
+        }
+
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let profile = root["profile"] as? [String: Any],
               let cache = profile["info_cache"] as? [String: Any] else {
             throw ChromeError.profileListUnavailable

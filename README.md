@@ -20,6 +20,8 @@ open "$HOME/Applications/Mac Profile Switch.app"
 2. Slack または Discord で外部リンクをクリックします。
 3. Chrome プロファイルを選んで「開く」を押します。
 
+macOS が Chrome のデータへのアクセスを求めたら、ファイル選択画面で **Chrome フォルダを許可** を押します。選択画面は Chrome のデータフォルダから開きます。アプリの再起動後などに、もう一度選択が必要になる場合があります。
+
 対象は macOS に渡された HTTP / HTTPS リンクです。Slack や Discord 以外から開いた外部リンクにもプロファイル選択が表示されます。以前の動作に戻すには、同じ設定で **Google Chrome** を選んでください。[Apple の既定ブラウザ設定手順](https://support.apple.com/ja-jp/102362)
 
 アプリは Chrome のプロファイル一覧をローカルで読み取り、選んだプロファイルと URL を Chrome に渡します。アプリ自身は URL やプロファイル情報の保存・外部送信を行いません。

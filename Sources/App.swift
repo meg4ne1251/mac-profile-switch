@@ -8,6 +8,7 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
     private var finishedLaunching = false
     private var presenting = false
     private var showSetup = false
+    private var authorizedChromeDirectory: URL?
 
     static func main() {
         let app = NSApplication.shared
@@ -83,12 +84,55 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
             throw ChromeError.notInstalled
         }
 
-        let chrome = Chrome(executable: executable)
+        var chrome = Chrome(executable: executable)
+        if let directory = authorizedChromeDirectory {
+            chrome.dataDirectory = directory
+        }
+
+        do {
+            try showProfiles(for: url, using: chrome)
+        } catch ChromeError.profileAccessDenied {
+            authorizedChromeDirectory = nil
+            guard let directory = requestChromeDirectory() else { return }
+            chrome.dataDirectory = directory
+            try showProfiles(for: url, using: chrome)
+            authorizedChromeDirectory = directory
+        }
+    }
+
+    private func showProfiles(for url: URL, using chrome: Chrome) throws {
+        let accessed = chrome.dataDirectory.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { chrome.dataDirectory.stopAccessingSecurityScopedResource() }
+        }
+
         let profiles = try chrome.profiles()
         guard !profiles.isEmpty else { throw ChromeError.noProfiles }
         if let selection = ProfilePicker(url: url, profiles: profiles).run() {
             try chrome.open(url, in: selection)
         }
+    }
+
+    private func requestChromeDirectory() -> URL? {
+        let expected = Chrome.standardDataDirectory.standardizedFileURL
+        let panel = NSOpenPanel()
+        panel.title = "Chrome のプロファイルにアクセス"
+        panel.message = "プロファイル一覧を読み込むため、Chrome フォルダを選択してください。"
+        panel.prompt = "Chrome フォルダを許可"
+        panel.directoryURL = expected
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = false
+        panel.allowsMultipleSelection = false
+        NSApp.activate()
+        guard panel.runModal() == .OK, let directory = panel.url else { return nil }
+        guard directory.standardizedFileURL.path == expected.path else {
+            showMessage("Chrome フォルダを選択してください",
+                        detail: "リンクを開き直し、次のフォルダを選択してください。\n\n\(expected.path)",
+                        style: .warning)
+            return nil
+        }
+        return directory
     }
 
     @discardableResult
