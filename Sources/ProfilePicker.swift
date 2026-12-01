@@ -2,65 +2,51 @@ import AppKit
 
 @MainActor
 final class ProfilePicker: NSObject {
-    private let alert = NSAlert()
-    private let menu = NSPopUpButton()
-    private let openButton: NSButton
+    private let menu = NSMenu(title: "Chrome プロファイル")
     private let profiles: [ChromeProfile]
+    private var selection: ChromeProfile?
 
-    init(url: URL, profiles: [ChromeProfile]) {
+    init(profiles: [ChromeProfile]) {
         self.profiles = profiles
-        openButton = alert.addButton(withTitle: "開く")
         super.init()
 
-        alert.messageText = "Chrome プロファイルを選択"
-        alert.icon = NSImage(systemSymbolName: "person.crop.circle", accessibilityDescription: nil)
-        let cancelButton = alert.addButton(withTitle: "キャンセル")
-        cancelButton.keyEquivalent = "\u{1b}"
-        openButton.isEnabled = false
-
-        let destination = NSTextField(labelWithString: url.absoluteString)
-        destination.lineBreakMode = .byTruncatingMiddle
-        destination.isSelectable = true
-        destination.toolTip = url.absoluteString
-        destination.textColor = .secondaryLabelColor
-
-        menu.setAccessibilityLabel("Chrome プロファイル")
-        menu.menu?.autoenablesItems = false
-        menu.addItem(withTitle: "プロファイルを選択")
-        menu.lastItem?.isEnabled = false
+        menu.showsStateColumn = false
+        menu.autoenablesItems = false
         let counts = Dictionary(grouping: profiles, by: \.name).mapValues(\.count)
-        for index in profiles.indices {
-            menu.addItem(withTitle: String(index))
-        }
         for (index, profile) in profiles.enumerated() {
-            menu.item(at: index + 1)?.title =
-                counts[profile.name] == 1 ? profile.name : "\(profile.name)（\(profile.directory)）"
+            let title = counts[profile.name] == 1 ? profile.name : "\(profile.name)（\(profile.directory)）"
+            let item = NSMenuItem(title: title, action: #selector(selectProfile), keyEquivalent: "")
+            item.target = self
+            item.tag = index
+            menu.addItem(item)
         }
-        menu.selectItem(at: 0)
-        menu.target = self
-        menu.action = #selector(selectionChanged)
-
-        let content = NSStackView(views: [destination, menu])
-        content.frame = NSRect(x: 0, y: 0, width: 340, height: 58)
-        content.orientation = .vertical
-        content.alignment = .leading
-        content.spacing = 8
-        destination.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
-        menu.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
-        alert.accessoryView = content
     }
 
-    func run() -> ChromeProfile? {
-        alert.layout()
-        alert.window.initialFirstResponder = menu
+    func run(near pointer: NSPoint) -> ChromeProfile? {
+        selection = nil
+        let screen = NSScreen.screens.first { $0.frame.contains(pointer) } ?? NSScreen.main
+        let position = screen.map { Self.menuPosition(near: pointer, size: menu.size, within: $0.visibleFrame) }
+            ?? pointer
+
         NSApp.activate()
-        let response = alert.runModal()
-        let index = menu.indexOfSelectedItem - 1
-        guard response == .alertFirstButtonReturn, profiles.indices.contains(index) else { return nil }
-        return profiles[index]
+        let selected = menu.popUp(positioning: nil, at: position, in: nil)
+        return selected ? selection : nil
     }
 
-    @objc private func selectionChanged() {
-        openButton.isEnabled = menu.indexOfSelectedItem > 0
+    // AppKit places the menu's top-left corner at the supplied screen point.
+    static func menuPosition(near pointer: NSPoint, size: NSSize, within screen: NSRect) -> NSPoint {
+        let gap: CGFloat = 8
+        let right = pointer.x + gap
+        let left = pointer.x - gap - size.width
+        let rightmost = max(screen.minX, screen.maxX - size.width)
+        let preferredX = right <= rightmost ? right : left
+        let x = min(max(preferredX, screen.minX), rightmost)
+        let lowestTop = min(screen.maxY, screen.minY + size.height)
+        let y = min(max(pointer.y + 12, lowestTop), screen.maxY)
+        return NSPoint(x: x, y: y)
+    }
+
+    @objc private func selectProfile(_ item: NSMenuItem) {
+        selection = profiles[item.tag]
     }
 }

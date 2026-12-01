@@ -3,8 +3,13 @@ import AppKit
 @main
 @MainActor
 final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
+    private struct PendingLink {
+        let url: URL
+        let pointer: NSPoint
+    }
+
     private static let webSchemes = ["http", "https"]
-    private var pendingLinks: [URL] = []
+    private var pendingLinks: [PendingLink] = []
     private var finishedLaunching = false
     private var presenting = false
     private var showSetup = false
@@ -23,8 +28,9 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        let pointer = NSEvent.mouseLocation
         forwardLocalDocuments(urls.filter(\.isFileURL))
-        pendingLinks.append(contentsOf: urls.filter(Chrome.isWebLink))
+        pendingLinks.append(contentsOf: urls.filter(Chrome.isWebLink).map { PendingLink(url: $0, pointer: pointer) })
         schedulePresentation()
     }
 
@@ -64,9 +70,9 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
             }
         } else {
             showSetup = false
-            let url = pendingLinks.removeFirst()
+            let link = pendingLinks.removeFirst()
             do {
-                try selectProfile(for: url)
+                try selectProfile(for: link)
             } catch {
                 presentError(error)
             }
@@ -77,7 +83,7 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func selectProfile(for url: URL) throws {
+    private func selectProfile(for link: PendingLink) throws {
         guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Chrome.bundleIdentifier),
               let executable = Bundle(url: appURL)?.executableURL,
               FileManager.default.isExecutableFile(atPath: executable.path) else {
@@ -90,17 +96,17 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
         }
 
         do {
-            try showProfiles(for: url, using: chrome)
+            try showProfiles(for: link, using: chrome)
         } catch ChromeError.profileAccessDenied {
             authorizedChromeDirectory = nil
             guard let directory = requestChromeDirectory() else { return }
             chrome.dataDirectory = directory
-            try showProfiles(for: url, using: chrome)
+            try showProfiles(for: link, using: chrome)
             authorizedChromeDirectory = directory
         }
     }
 
-    private func showProfiles(for url: URL, using chrome: Chrome) throws {
+    private func showProfiles(for link: PendingLink, using chrome: Chrome) throws {
         let accessed = chrome.dataDirectory.startAccessingSecurityScopedResource()
         defer {
             if accessed { chrome.dataDirectory.stopAccessingSecurityScopedResource() }
@@ -108,8 +114,8 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
 
         let profiles = try chrome.profiles()
         guard !profiles.isEmpty else { throw ChromeError.noProfiles }
-        if let selection = ProfilePicker(url: url, profiles: profiles).run() {
-            try chrome.open(url, in: selection)
+        if let selection = ProfilePicker(profiles: profiles).run(near: link.pointer) {
+            try chrome.open(link.url, in: selection)
         }
     }
 

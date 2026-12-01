@@ -18,7 +18,7 @@ open "$HOME/Applications/Mac Profile Switch.app"
 
 1. **Mac Profile Switch** を開き、**既定のブラウザに設定**を押します。macOS の確認画面で **Mac Profile Switch** を使用する選択肢を選びます。
 2. Slack または Discord で外部リンクをクリックします。
-3. Chrome プロファイルを選んで「開く」を押します。
+3. カーソル横の一覧で、使いたい Chrome プロファイル名をクリックします。キャンセルするには Esc を押すか、一覧の外をクリックします。
 
 macOS が Chrome のデータへのアクセスを求めたら、ファイル選択画面で **Chrome フォルダを許可** を押します。選択画面は Chrome のデータフォルダから開きます。アプリの再起動後などに、もう一度選択が必要になる場合があります。
 
