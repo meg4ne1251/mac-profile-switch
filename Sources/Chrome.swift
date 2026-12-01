@@ -3,6 +3,7 @@ import Foundation
 struct ChromeProfile: Equatable {
     let directory: String
     let name: String
+    var color: UInt32? = nil
 }
 
 enum ChromeError: LocalizedError {
@@ -78,7 +79,11 @@ struct Chrome {
             }
 
             let name = (entry["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return ChromeProfile(directory: directory, name: name.flatMap { $0.isEmpty ? nil : $0 } ?? directory)
+            return ChromeProfile(
+                directory: directory,
+                name: name.flatMap { $0.isEmpty ? nil : $0 } ?? directory,
+                color: Self.profileColor(in: entry)
+            )
         }.sorted {
             let order = $0.name.localizedStandardCompare($1.name)
             if order == .orderedSame {
@@ -88,6 +93,17 @@ struct Chrome {
         }
 
         return profiles
+    }
+
+    private static func profileColor(in entry: [String: Any]) -> UInt32? {
+        // Chromium stores theme colors as signed 32-bit ARGB values.
+        for key in ["profile_highlight_color", "profile_color_seed", "default_avatar_fill_color"] {
+            if let signed = entry[key] as? Int32 {
+                let argb = UInt32(bitPattern: signed)
+                if argb >> 24 != 0 { return argb & 0x00ff_ffff }
+            }
+        }
+        return nil
     }
 
     static func isWebLink(_ url: URL) -> Bool {

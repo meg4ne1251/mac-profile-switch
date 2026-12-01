@@ -14,6 +14,8 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
     private var presenting = false
     private var showSetup = false
     private var authorizedChromeDirectory: URL?
+    private let profileAppearance = ProfileAppearanceStore()
+    private var profileSettingsWindow: NSWindow?
 
     static func main() {
         let app = NSApplication.shared
@@ -84,6 +86,19 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
     }
 
     private func selectProfile(for link: PendingLink) throws {
+        try withChromeProfiles { chrome, profiles in
+            switch ProfilePicker(profiles: profiles, appearance: profileAppearance).run(near: link.pointer) {
+            case .profile(let profile):
+                try chrome.open(link.url, in: profile)
+            case .settings:
+                openProfileSettings(profiles)
+            case nil:
+                break
+            }
+        }
+    }
+
+    private func withChromeProfiles(_ use: (Chrome, [ChromeProfile]) throws -> Void) throws {
         guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Chrome.bundleIdentifier),
               let executable = Bundle(url: appURL)?.executableURL,
               FileManager.default.isExecutableFile(atPath: executable.path) else {
@@ -96,17 +111,17 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
         }
 
         do {
-            try showProfiles(for: link, using: chrome)
+            try readProfiles(using: chrome, use)
         } catch ChromeError.profileAccessDenied {
             authorizedChromeDirectory = nil
             guard let directory = requestChromeDirectory() else { return }
             chrome.dataDirectory = directory
-            try showProfiles(for: link, using: chrome)
+            try readProfiles(using: chrome, use)
             authorizedChromeDirectory = directory
         }
     }
 
-    private func showProfiles(for link: PendingLink, using chrome: Chrome) throws {
+    private func readProfiles(using chrome: Chrome, _ use: (Chrome, [ChromeProfile]) throws -> Void) throws {
         let accessed = chrome.dataDirectory.startAccessingSecurityScopedResource()
         defer {
             if accessed { chrome.dataDirectory.stopAccessingSecurityScopedResource() }
@@ -114,8 +129,32 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
 
         let profiles = try chrome.profiles()
         guard !profiles.isEmpty else { throw ChromeError.noProfiles }
-        if let selection = ProfilePicker(profiles: profiles).run(near: link.pointer) {
-            try chrome.open(link.url, in: selection)
+        try use(chrome, profiles)
+    }
+
+    private func openProfileSettings(_ profiles: [ChromeProfile]) {
+        if let window = profileSettingsWindow, window.isVisible {
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let settings = ProfileSettings(profiles: profiles, appearance: profileAppearance)
+        let window = NSWindow(contentViewController: settings)
+        window.title = "プロファイル設定"
+        window.styleMask = [.titled, .closable]
+        window.isReleasedWhenClosed = false
+        window.center()
+        profileSettingsWindow = window
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func showProfileSettings() {
+        do {
+            try withChromeProfiles { _, profiles in openProfileSettings(profiles) }
+        } catch {
+            presentError(error)
         }
     }
 
@@ -166,8 +205,7 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
 
     private func presentSetup() async {
         if Self.webSchemes.allSatisfy({ isDefaultHandler(for: $0) }) {
-            showMessage("Mac Profile Switch は既定のブラウザです",
-                        detail: "Slack や Discord でリンクをクリックすると、Chrome プロファイルを選べます。")
+            showProfileSettings()
             return
         }
 
@@ -177,8 +215,13 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "既定のブラウザに設定")
         let cancel = alert.addButton(withTitle: "キャンセル")
         cancel.keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: "プロファイル設定…")
         NSApp.activate()
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let response = alert.runModal()
+        if response == .alertThirdButtonReturn {
+            showProfileSettings()
+        }
+        guard response == .alertFirstButtonReturn else { return }
 
         do {
             for scheme in Self.webSchemes where !isDefaultHandler(for: scheme) {
