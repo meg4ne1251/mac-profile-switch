@@ -2,9 +2,12 @@ import AppKit
 
 @MainActor
 final class ProfileSettings: NSViewController, NSTextFieldDelegate {
-    private let profiles: [ChromeProfile]
+    private var profiles: [ChromeProfile]
     private let appearance: ProfileAppearanceStore
     private let profilePicker = NSPopUpButton()
+    private let position = NSTextField(labelWithString: "")
+    private let moveUp = NSButton(title: "上へ", target: nil, action: nil)
+    private let moveDown = NSButton(title: "下へ", target: nil, action: nil)
     private let alias = NSTextField()
     private let iconPicker = NSPopUpButton()
     private let chromeColor = NSButton(checkboxWithTitle: "Chrome の色を使う", target: nil, action: nil)
@@ -14,7 +17,7 @@ final class ProfileSettings: NSViewController, NSTextFieldDelegate {
     private let reset = NSButton(title: "既定に戻す", target: nil, action: nil)
 
     init(profiles: [ChromeProfile], appearance: ProfileAppearanceStore) {
-        self.profiles = profiles
+        self.profiles = appearance.orderedProfiles(profiles)
         self.appearance = appearance
         super.init(nibName: nil, bundle: nil)
     }
@@ -26,17 +29,23 @@ final class ProfileSettings: NSViewController, NSTextFieldDelegate {
     private var profile: ChromeProfile { profiles[profilePicker.indexOfSelectedItem] }
 
     override func loadView() {
-        view = NSView(frame: NSRect(x: 0, y: 0, width: 460, height: 250))
-        let counts = Dictionary(grouping: profiles, by: \.name).mapValues(\.count)
-        profilePicker.addItems(withTitles: profiles.map(\.directory))
-        for (index, profile) in profiles.enumerated() {
-            profilePicker.item(at: index)?.title =
-                counts[profile.name] == 1 ? profile.name : "\(profile.name)（\(profile.directory)）"
-        }
+        view = NSView(frame: NSRect(x: 0, y: 0, width: 460, height: 285))
         profilePicker.target = self
         profilePicker.action = #selector(profileChanged)
         profilePicker.setAccessibilityLabel("Chrome プロファイル")
-        profilePicker.selectItem(at: 0)
+        populateProfilePicker(selecting: 0)
+
+        for button in [moveUp, moveDown] {
+            button.target = self
+            button.action = #selector(moveProfile)
+        }
+        moveUp.tag = -1
+        moveDown.tag = 1
+        position.textColor = .secondaryLabelColor
+        position.setAccessibilityLabel("一覧での位置")
+        let orderControls = NSStackView(views: [moveUp, moveDown, position])
+        orderControls.spacing = 8
+        orderControls.alignment = .centerY
 
         alias.delegate = self
         alias.setAccessibilityLabel("表示名")
@@ -71,6 +80,7 @@ final class ProfileSettings: NSViewController, NSTextFieldDelegate {
 
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "Chrome プロファイル"), profilePicker],
+            [NSTextField(labelWithString: "表示順"), orderControls],
             [NSTextField(labelWithString: "表示名"), alias],
             [NSTextField(labelWithString: "アイコン"), iconPicker],
             [NSTextField(labelWithString: "色"), colors],
@@ -109,6 +119,34 @@ final class ProfileSettings: NSViewController, NSTextFieldDelegate {
         refresh()
     }
 
+    @objc private func moveProfile(_ sender: NSButton) {
+        let from = profilePicker.indexOfSelectedItem
+        let to = from + sender.tag
+        guard profiles.indices.contains(from), profiles.indices.contains(to) else { return }
+        profiles.swapAt(from, to)
+        appearance.saveOrder(profiles)
+        populateProfilePicker(selecting: to)
+        updateOrderControls()
+    }
+
+    private func populateProfilePicker(selecting index: Int) {
+        let counts = Dictionary(grouping: profiles, by: \.name).mapValues(\.count)
+        profilePicker.removeAllItems()
+        profilePicker.addItems(withTitles: profiles.map(\.directory))
+        for (index, profile) in profiles.enumerated() {
+            profilePicker.item(at: index)?.title =
+                counts[profile.name] == 1 ? profile.name : "\(profile.name)（\(profile.directory)）"
+        }
+        profilePicker.selectItem(at: index)
+    }
+
+    private func updateOrderControls() {
+        let index = profilePicker.indexOfSelectedItem
+        position.stringValue = "\(index + 1) / \(profiles.count)"
+        moveUp.isEnabled = index > 0
+        moveDown.isEnabled = index < profiles.count - 1
+    }
+
     @objc private func iconChanged() {
         appearance[profile.directory].icon = ProfileIcon.allCases[iconPicker.indexOfSelectedItem]
         updatePreview()
@@ -141,6 +179,7 @@ final class ProfileSettings: NSViewController, NSTextFieldDelegate {
         iconPicker.selectItem(withTitle: style.icon.label)
         updateColor()
         updatePreview()
+        updateOrderControls()
     }
 
     private func updateColor() {

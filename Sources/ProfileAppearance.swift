@@ -93,6 +93,7 @@ struct ProfileAppearance: Codable, Equatable {
 @MainActor
 final class ProfileAppearanceStore {
     private static let key = "chromeProfileAppearance"
+    private static let orderKey = "chromeProfileDisplayOrder"
     private let defaults: UserDefaults
     private var entries: [String: ProfileAppearance]
 
@@ -108,5 +109,16 @@ final class ProfileAppearanceStore {
             entries[directory] = newValue == ProfileAppearance() ? nil : newValue
             defaults.set(try? JSONEncoder().encode(entries), forKey: Self.key)
         }
+    }
+
+    func orderedProfiles(_ profiles: [ChromeProfile]) -> [ChromeProfile] {
+        let order = defaults.stringArray(forKey: Self.orderKey) ?? []
+        var remaining = Dictionary(uniqueKeysWithValues: profiles.map { ($0.directory, $0) })
+        let arranged = order.compactMap { remaining.removeValue(forKey: $0) }
+        return arranged + profiles.filter { remaining[$0.directory] != nil }
+    }
+
+    func saveOrder(_ profiles: [ChromeProfile]) {
+        defaults.set(profiles.map(\.directory), forKey: Self.orderKey)
     }
 }

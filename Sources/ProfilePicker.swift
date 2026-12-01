@@ -12,6 +12,7 @@ final class ProfilePicker: NSObject {
     private var selection: Selection?
 
     init(profiles: [ChromeProfile], appearance: ProfileAppearanceStore) {
+        let profiles = appearance.orderedProfiles(profiles)
         self.profiles = profiles
         super.init()
 
