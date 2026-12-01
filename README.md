@@ -1,19 +1,27 @@
 # Mac Profile Switch
 
-Slack や Discord でクリックしたリンクを、この Mac の Google Chrome で好きなプロファイルを選んで開くための個人用 macOS アプリです。
+Slack や Discord でクリックしたリンクを、その都度選んだ Google Chrome プロファイルで開く個人用 macOS アプリです。
 
-現在は要件定義と開発環境の整備段階です。アプリの実装は次の段階で行います。
+## ビルドとインストール
 
-## 開発環境
-
-Apple Silicon Mac、Xcode Command Line Tools（Swift を含む）、Google Chrome Stable を使用します。GitHub への公開には GitHub CLI も使用します。
+macOS 14 以降、Google Chrome Stable、Swift 6 を含む Xcode Command Line Tools が必要です。リポジトリのルートで実行します。
 
 ```sh
 /bin/sh scripts/check-environment.sh
+/bin/sh scripts/build.sh
+mkdir -p "$HOME/Applications"
+ditto "$PWD/.build/Mac Profile Switch.app" "$HOME/Applications/Mac Profile Switch.app"
+open "$HOME/Applications/Mac Profile Switch.app"
 ```
 
-GitHub に公開するのはソースコードと設計資料です。実際の Chrome プロファイル情報、閲覧した URL、個人設定は Mac 内に置きます。
+## 使い方
 
-## 要件定義
+1. 「システム設定」→「デスクトップとDock」→「デフォルトのWebブラウザ」で **Mac Profile Switch** を選択します。
+2. Slack または Discord で外部リンクをクリックします。
+3. Chrome プロファイルを選んで「開く」を押します。
+
+対象は macOS に渡された HTTP / HTTPS リンクです。Slack や Discord 以外から開いた外部リンクにもプロファイル選択が表示されます。以前の動作に戻すには、同じ設定で **Google Chrome** を選んでください。[Apple の既定ブラウザ設定手順](https://support.apple.com/ja-jp/102362)
+
+アプリは Chrome のプロファイル一覧をローカルで読み取り、選んだプロファイルと URL を Chrome に渡します。アプリ自身は URL やプロファイル情報の保存・外部送信を行いません。
 
 詳細は [要件定義](docs/requirements.md) を参照してください。
