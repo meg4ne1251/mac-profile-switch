@@ -3,6 +3,7 @@ import AppKit
 @main
 @MainActor
 final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
+    private static let webSchemes = ["http", "https"]
     private var pendingLinks: [URL] = []
     private var finishedLaunching = false
     private var presenting = false
@@ -47,10 +48,10 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
 
     private func schedulePresentation() {
         // Let AppKit complete delivery of the open event before entering a modal loop.
-        DispatchQueue.main.async { self.presentNext() }
+        Task { await presentNext() }
     }
 
-    private func presentNext() {
+    private func presentNext() async {
         guard finishedLaunching, !presenting else { return }
         presenting = true
         defer { presenting = false }
@@ -58,7 +59,7 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
         if pendingLinks.isEmpty {
             if showSetup {
                 showSetup = false
-                presentSetup()
+                await presentSetup()
             }
         } else {
             showSetup = false
@@ -105,26 +106,66 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
         return true
     }
 
-    private func presentSetup() {
+    private func isDefaultHandler(for scheme: String) -> Bool {
+        guard let url = URL(string: "\(scheme)://example.invalid"),
+              let handler = NSWorkspace.shared.urlForApplication(toOpen: url) else {
+            return false
+        }
+        return Bundle(url: handler)?.bundleIdentifier == Bundle.main.bundleIdentifier
+    }
+
+    private func presentSetup() async {
+        if Self.webSchemes.allSatisfy({ isDefaultHandler(for: $0) }) {
+            showMessage("Mac Profile Switch は既定のブラウザです",
+                        detail: "Slack や Discord でリンクをクリックすると、Chrome プロファイルを選べます。")
+            return
+        }
+
         let alert = NSAlert()
         alert.messageText = "Mac Profile Switch"
-        alert.informativeText = """
-        「システム設定」→「デスクトップとDock」→「デフォルトのWebブラウザ」で Mac Profile Switch を選んでください。
-
-        Slack や Discord でリンクをクリックすると、使用する Chrome プロファイルを選べます。
-        """
-        alert.addButton(withTitle: "閉じる")
+        alert.informativeText = "既定のブラウザに設定すると、Slack や Discord のリンクを開くときに Chrome プロファイルを選べます。"
+        alert.addButton(withTitle: "既定のブラウザに設定")
+        let cancel = alert.addButton(withTitle: "キャンセル")
+        cancel.keyEquivalent = "\u{1b}"
         NSApp.activate()
-        alert.runModal()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        do {
+            for scheme in Self.webSchemes where !isDefaultHandler(for: scheme) {
+                try await NSWorkspace.shared.setDefaultApplication(
+                    at: Bundle.main.bundleURL, toOpenURLsWithScheme: scheme
+                )
+            }
+        } catch {
+            let error = error as NSError
+            if (error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError) ||
+                (error.domain == NSOSStatusErrorDomain && error.code == -128) {
+                return
+            }
+            showMessage("既定のブラウザを変更できませんでした", detail: error.localizedDescription)
+            return
+        }
+
+        if Self.webSchemes.allSatisfy({ isDefaultHandler(for: $0) }) {
+            showMessage("既定のブラウザに設定しました",
+                        detail: "Slack や Discord のリンクから Chrome プロファイルを選べます。")
+        } else {
+            showMessage("既定のブラウザの変更を確認できませんでした",
+                        detail: "Mac Profile Switch を開き、もう一度設定してください。")
+        }
     }
 
     private func presentError(_ error: Error) {
+        showMessage(error.localizedDescription,
+                    detail: (error as? LocalizedError)?.recoverySuggestion ?? "",
+                    style: .warning)
+    }
+
+    private func showMessage(_ message: String, detail: String, style: NSAlert.Style = .informational) {
         let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = error.localizedDescription
-        if let suggestion = (error as? LocalizedError)?.recoverySuggestion {
-            alert.informativeText = suggestion
-        }
+        alert.alertStyle = style
+        alert.messageText = message
+        alert.informativeText = detail
         alert.addButton(withTitle: "閉じる")
         NSApp.activate()
         alert.runModal()

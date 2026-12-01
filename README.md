@@ -16,7 +16,7 @@ open "$HOME/Applications/Mac Profile Switch.app"
 
 ## 使い方
 
-1. 「システム設定」→「デスクトップとDock」→「デフォルトのWebブラウザ」で **Mac Profile Switch** を選択します。
+1. **Mac Profile Switch** を開き、**既定のブラウザに設定**を押します。macOS の確認画面で **Mac Profile Switch** を使用する選択肢を選びます。
 2. Slack または Discord で外部リンクをクリックします。
 3. Chrome プロファイルを選んで「開く」を押します。
 

@@ -8,7 +8,7 @@ macOS が既定のブラウザへ渡す HTTP / HTTPS リンクを処理する。
 
 ## 初版の動作
 
-1. セットアップ時に、ユーザーが macOS の設定で本アプリを既定のブラウザに指定する。
+1. セットアップ時に、ユーザーが本アプリから既定のブラウザへの変更を要求し、macOS の確認画面で承認する。
 2. 外部アプリでリンクをクリックすると、Chrome の既存プロファイルが表示名で一覧に出る。
 3. 選んだプロファイルでリンクを開く。Chrome を起動済みの場合も、最後に操作したプロファイルに左右されず選択を反映する。
 4. キャンセル時はリンクを開かない。Chrome が見つからない場合や選んだプロファイルが削除された場合は理由を表示する。
@@ -19,7 +19,7 @@ macOS が既定のブラウザへ渡す HTTP / HTTPS リンクを処理する。
 ## 実装方針と事前検証
 
 - Swift と AppKit でネイティブアプリを作る。外部ライブラリを使わず、Command Line Tools で開発できる構成を第一候補とする。
-- アプリバンドルで HTTP / HTTPS を宣言し、AppKit で URL を受け取る。この Mac の設定で既定のブラウザとして選べることを最初に実測する。[Apple の URL 受信 API](https://developer.apple.com/documentation/appkit/nsapplicationdelegate/application(_:open:))
+- アプリバンドルで HTTP / HTTPS を宣言し、AppKit で URL を受け取る。初回設定では macOS の確認画面から既定アプリを変更する。[Apple の既定アプリ変更 API](https://developer.apple.com/documentation/appkit/nsworkspace/setdefaultapplication(at:toopenurlswithscheme:completion:))
 - Chrome のローカル設定から既存プロファイルの表示名とディレクトリ名を取得する。Chrome の設定ファイルは読み取り専用で扱う。[Chromium のユーザーデータディレクトリ資料](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/docs/user_data_dir.md)
 - Chrome のプロファイル指定引数を候補にする。起動済みの Chrome に別プロファイルの指定が反映されることを、UI 実装に先立って実測する。指定を無視する経路は採用しない。[Chromium のコマンドライン引数定義](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/common/chrome_switches.h)
 - 実リンクとプロファイル情報を外部送信・永続ログに記録しない。公開リポジトリの動作例には仮のプロファイル名と URL を使う。
