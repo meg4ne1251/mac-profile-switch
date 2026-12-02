@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 struct ChromeProfile: Equatable {
     let directory: String
@@ -13,6 +13,7 @@ enum ChromeError: LocalizedError {
     case noProfiles
     case profileRemoved
     case launchFailed
+    case deliveryUnconfirmed
 
     var errorDescription: String? {
         switch self {
@@ -22,6 +23,7 @@ enum ChromeError: LocalizedError {
         case .noProfiles: "使用できる Chrome プロファイルがありません。"
         case .profileRemoved: "選んだ Chrome プロファイルは利用できなくなりました。"
         case .launchFailed: "Google Chrome にリンクを渡せませんでした。"
+        case .deliveryUnconfirmed: "Google Chrome がリンクを受け取ったか確認できませんでした。"
         }
     }
 
@@ -33,6 +35,7 @@ enum ChromeError: LocalizedError {
         case .profileListUnavailable, .noProfiles:
             "Chrome でプロファイルを作成または確認してから、リンクを開き直してください。"
         case .profileRemoved, .launchFailed: "リンクを開き直してください。"
+        case .deliveryUnconfirmed: "Chrome でリンクが開いているか確認してください。"
         }
     }
 }
@@ -113,20 +116,24 @@ struct Chrome {
         return url.host?.isEmpty == false
     }
 
-    func open(_ url: URL, in profile: ChromeProfile) throws {
+    func open(_ url: URL, in profile: ChromeProfile) throws -> NSRunningApplication? {
         guard try profiles().contains(where: { $0.directory == profile.directory }) else {
             throw ChromeError.profileRemoved
         }
 
-        // Passing arguments directly lets Chrome forward them to its running instance.
-        // Launch Services URL dispatch would instead let Chrome choose the profile.
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = [
+        let arguments = [
             "--user-data-dir=\(dataDirectory.path)",
             "--profile-directory=\(profile.directory)",
             "--", url.absoluteString
         ]
+        if let running = try ChromeSingleton(executable: executable, dataDirectory: dataDirectory).open(arguments) {
+            return running
+        }
+
+        // Launch with the same profile arguments if Chrome has no usable running instance.
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = arguments
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do {
@@ -134,5 +141,6 @@ struct Chrome {
         } catch {
             throw ChromeError.launchFailed
         }
+        return nil
     }
 }

@@ -74,7 +74,7 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
             showSetup = false
             let link = pendingLinks.removeFirst()
             do {
-                try selectProfile(for: link)
+                try await selectProfile(for: link)
             } catch {
                 presentError(error)
             }
@@ -85,11 +85,17 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func selectProfile(for link: PendingLink) throws {
-        try withChromeProfiles { chrome, profiles in
+    private func selectProfile(for link: PendingLink) async throws {
+        try await withChromeProfiles { chrome, profiles in
             switch ProfilePicker(profiles: profiles, appearance: profileAppearance).run(near: link.pointer) {
             case .profile(let profile):
-                try chrome.open(link.url, in: profile)
+                let running = try await Task.detached(priority: .userInitiated) {
+                    try chrome.open(link.url, in: profile)
+                }.value
+                if let running, NSApp.isActive {
+                    NSApp.yieldActivation(to: running)
+                    running.activate()
+                }
             case .settings:
                 openProfileSettings(profiles)
             case nil:
@@ -98,7 +104,7 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func withChromeProfiles(_ use: (Chrome, [ChromeProfile]) throws -> Void) throws {
+    private func withChromeProfiles(_ use: (Chrome, [ChromeProfile]) async throws -> Void) async throws {
         guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Chrome.bundleIdentifier),
               let executable = Bundle(url: appURL)?.executableURL,
               FileManager.default.isExecutableFile(atPath: executable.path) else {
@@ -111,17 +117,17 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
         }
 
         do {
-            try readProfiles(using: chrome, use)
+            try await readProfiles(using: chrome, use)
         } catch ChromeError.profileAccessDenied {
             authorizedChromeDirectory = nil
             guard let directory = requestChromeDirectory() else { return }
             chrome.dataDirectory = directory
-            try readProfiles(using: chrome, use)
+            try await readProfiles(using: chrome, use)
             authorizedChromeDirectory = directory
         }
     }
 
-    private func readProfiles(using chrome: Chrome, _ use: (Chrome, [ChromeProfile]) throws -> Void) throws {
+    private func readProfiles(using chrome: Chrome, _ use: (Chrome, [ChromeProfile]) async throws -> Void) async throws {
         let accessed = chrome.dataDirectory.startAccessingSecurityScopedResource()
         defer {
             if accessed { chrome.dataDirectory.stopAccessingSecurityScopedResource() }
@@ -129,7 +135,7 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
 
         let profiles = try chrome.profiles()
         guard !profiles.isEmpty else { throw ChromeError.noProfiles }
-        try use(chrome, profiles)
+        try await use(chrome, profiles)
     }
 
     private func openProfileSettings(_ profiles: [ChromeProfile]) {
@@ -150,9 +156,9 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
-    private func showProfileSettings() {
+    private func showProfileSettings() async {
         do {
-            try withChromeProfiles { _, profiles in openProfileSettings(profiles) }
+            try await withChromeProfiles { _, profiles in openProfileSettings(profiles) }
         } catch {
             presentError(error)
         }
@@ -205,7 +211,7 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
 
     private func presentSetup() async {
         if Self.webSchemes.allSatisfy({ isDefaultHandler(for: $0) }) {
-            showProfileSettings()
+            await showProfileSettings()
             return
         }
 
@@ -219,7 +225,7 @@ final class ProfileSwitchApp: NSObject, NSApplicationDelegate {
         NSApp.activate()
         let response = alert.runModal()
         if response == .alertThirdButtonReturn {
-            showProfileSettings()
+            await showProfileSettings()
         }
         guard response == .alertFirstButtonReturn else { return }
 
